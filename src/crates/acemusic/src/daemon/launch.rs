@@ -856,10 +856,8 @@ mod tests {
         }));
     }
 
-    #[test]
-    fn apple_silicon_gets_only_the_order_of_the_stages() {
-        let root = models(&["lm", "drafter"]);
-        let mac = |chip: &str| Hardware {
+    fn mac(chip: &str) -> Hardware {
+        Hardware {
             os: "macos",
             arch: "aarch64",
             ram_bytes: Some(16 << 30),
@@ -874,7 +872,12 @@ mod tests {
                 driver: None,
             }],
             simulated: false,
-        };
+        }
+    }
+
+    #[test]
+    fn apple_silicon_gets_only_the_order_of_the_stages() {
+        let root = models(&["lm", "drafter"]);
         let small = decide(
             &mac("Apple M2"),
             &Flags::default(),

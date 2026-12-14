@@ -49,6 +49,35 @@ class ScriptedLM(LMStages):
 
 
 class PromptTest(unittest.TestCase):
+    def test_audio_retake_rewrites_duration_without_replanning(self):
+        lm, events = ScriptedLM(), []
+        options = validate_options({"caption": "A song", "duration": 80, "abc": False})
+        old_plan = "<think>\nbpm: 176\ncaption: A song\nduration: 55\nkeyscale: E major\n</think>"
+        old_prefix = "legacy chat\n" + old_plan + "\n\n"
+        state = {
+            "stage": "music",
+            "plan": old_plan,
+            "prefix": lm.encode(old_prefix),
+            "metadata": contract.parse_cot_metadata(old_plan),
+            "condition": {"duration_seconds": 55},
+            "ids": [lm.first + 4],
+            "music_tokens": [4],
+            "retake_plan_duration": 80,
+        }
+        with TemporaryDirectory() as path:
+            lm.run(
+                {"options": options, "state": state, "cancel": str(Path(path) / "cancel")},
+                lambda event, **v: events.append((event, v)),
+            )
+        self.assertEqual(lm.prompts, [old_prefix.replace("duration: 55", "duration: 80")])
+        self.assertEqual(lm.starts, [])
+        self.assertEqual(state["music_tokens"], [4, 1, 2, 3])
+        self.assertEqual(state["ids"], [lm.first + i for i in (4, 1, 2, 3)])
+        self.assertEqual(state["metadata"]["duration"], 80)
+        self.assertEqual(state["condition"]["duration_seconds"], 55)
+        self.assertNotIn("retake_plan_duration", state)
+        self.assertEqual(state["music_limit"], 80 * 25)
+
     def test_requested_values_set_the_plan(self):
         lm, events = ScriptedLM(), []
         options = validate_options(

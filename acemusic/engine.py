@@ -509,7 +509,12 @@ class Executor:
                 branch.options["music"] = bool(data["music"])
                 branch.save()
         else:
-            branch = source.fork(self.root, data["seed"], float(data["seconds"]))
+            branch = source.fork(
+                self.root,
+                data["seed"],
+                float(data["seconds"]),
+                overrides={key: data[key] for key in ("duration", "max_duration") if key in data},
+            )
         return {
             "options": branch.options,
             "checkpoint": branch.checkpoint.name,

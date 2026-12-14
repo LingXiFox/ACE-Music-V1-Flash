@@ -326,6 +326,27 @@ class LMStages:
         maximum = o.get("max_duration") or contract.MAX_DURATION_SECONDS
         state["music_limit"] = contract.code_generation_budget(o.get("duration") or maximum)
         state["music_id_range"] = [self.first, self.last]
+        target = state.get("retake_plan_duration")
+        if target is not None and state["stage"] == "music":
+            old_plan = state["plan"]
+            old_duration = contract.inferred_duration_seconds(
+                contract.parse_cot_metadata(old_plan), units_per_second=1
+            )
+            if target != old_duration:
+                # Preserve the original chat and any formatting from older saved versions.
+                original_prefix = self.decode(state["prefix"])
+                if original_prefix.count(old_plan) != 1:
+                    raise ValueError("Retake: cannot locate original plan in decoded prefix")
+                new_plan = contract.replace_cot_duration(old_plan, target, units_per_second=1)
+                new_prefix = original_prefix.replace(old_plan, new_plan, 1)
+                new_ids = self.encode(new_prefix)
+                if self.decode(new_ids) != new_prefix:
+                    raise ValueError("Retake: prefix roundtrip mismatch")
+                state.update(plan=new_plan, metadata=contract.parse_cot_metadata(new_plan), prefix=new_ids)
+                # Keep the existing DiT condition for continuity with the retained audio.
+                emit("plan", text=new_plan)
+                emit("metadata", metadata=state["metadata"])
+            state.pop("retake_plan_duration")
         if "abc_cut" in state:
             # Keep original model IDs. An ABC boundary may fall inside a text token.
             cut = state.pop("abc_cut")

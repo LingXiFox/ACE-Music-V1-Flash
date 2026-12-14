@@ -1105,7 +1105,19 @@ function seedForRetake() {
   const value=$("retake-seed").value;
   return value===""?crypto.getRandomValues(new Uint32Array(1))[0] % (2**31-1):Number(value);
 }
-$("retake").onclick=()=>control("retake",{seconds:Number($("cut").value),seed:seedForRetake()});
+$("retake").onclick=()=>{
+  const payload={seconds:Number($("cut").value),seed:seedForRetake()};
+  if($("retake-use-duration").checked) {
+    if(active?.options.abc) { error("Duration overrides require audio-only Retake"); return; }
+    const form=$("form");
+    for(const key of ["duration","max_duration"]) {
+      const field=form.elements[key];
+      if(!field.reportValidity()) return;
+      if(field.value!=="") payload[key]=Number(field.value);
+    }
+  }
+  control("retake",payload);
+};
 $("score-audio").onclick=()=>{
   // A score that is not the song's own writing (edited, imported, or transcribed from audio)
   // makes a new song from the form: a cover.

@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import numpy as np
 
+from .lm.contract import code_generation_budget, MAX_DURATION_SECONDS
 from .options import validate_options
 from .timeline import FRAME_RATE, SAMPLE_RATE, SAMPLES_PER_FRAME, Timeline
 
@@ -139,7 +140,7 @@ class Session:
             self.first_pcm = True
             self.emit("first_pcm", samples=len(values))
 
-    def fork(self, root: Path, seed: int, seconds: float):
+    def fork(self, root: Path, seed: int, seconds: float, *, overrides=None):
         """Start a version at an even music-token frame and copy only the immutable prefix."""
         with self.lock:
             if not self.state or self.state["stage"] != "music":
@@ -147,11 +148,25 @@ class Session:
             if not 0 <= seconds <= self.timeline.committed / SAMPLE_RATE:
                 raise ValueError("cut is outside the committed audio")
             frame = int(seconds * FRAME_RATE) // 2 * 2
-            branch = self.new_branch(root, validate_options({**self.options, "seed": seed}))
+            overrides = overrides or {}
+            if set(overrides) - {"duration", "max_duration"}:
+                raise ValueError("Only duration and max_duration may be overridden in audio Retake")
+            if overrides and self.options["abc"]:
+                raise ValueError("Duration overrides currently require audio-only Retake")
+            options = validate_options({**self.options, **overrides, "seed": seed})
+            if "loop_depth" in self.options:
+                options["loop_depth"] = self.options["loop_depth"]
+            if overrides:
+                limit = options["duration"] or options["max_duration"] or MAX_DURATION_SECONDS
+                if code_generation_budget(limit) <= frame:
+                    raise ValueError("The new duration must extend beyond the retained audio")
+            branch = self.new_branch(root, options)
             pcm = np.fromfile(self.pcm, dtype="<f4").reshape(-1, 2)
             branch.timeline = self.timeline.fork(frame, pcm)
             branch.append(0, pcm[: branch.timeline.committed], retained=True)
             branch.state = deepcopy(self.state)
+            if overrides and options["duration"] is not None:
+                branch.state["retake_plan_duration"] = options["duration"]
             raw = branch.state["music_tokens"][:frame]
             # Preserve actual token IDs, including any non-music separators in the prefix.
             first, last = branch.state["music_id_range"]
@@ -197,7 +212,10 @@ class Session:
             state.pop("abc", None)
             state.pop("lm_complete", None)
             state.update(stage="abc", music_tokens=[], abc_cut=prefix)
-            branch = self.new_branch(root, validate_options({**self.options, "seed": seed}))
+            options = validate_options({**self.options, "seed": seed})
+            if "loop_depth" in self.options:
+                options["loop_depth"] = self.options["loop_depth"]
+            branch = self.new_branch(root, options)
             branch.state = state
             branch.emit("plan", text=state.get("plan", ""))
             branch.emit("metadata", metadata=state["metadata"])

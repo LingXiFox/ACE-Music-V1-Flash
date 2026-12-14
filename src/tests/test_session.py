@@ -97,6 +97,42 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(branch.pcm.read_bytes(), parent.pcm.read_bytes()[: 200 * SAMPLES_PER_FRAME * 8])
             self.assertEqual(len(saved.state["music_tokens"]), frames)
 
+    def test_audio_retake_duration_override_preserves_source(self):
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            options = validate_options({"caption": "piano", "abc": False, "duration": 12, "seed": 1})
+            options["loop_depth"] = 3
+            parent = Session(root, options)
+            frames = 100
+            pcm = np.ones((frames * SAMPLES_PER_FRAME, 2), dtype=np.float32)
+            parent.timeline.latent = np.ones((frames, 128), np.float32)
+            parent.timeline.committed = len(pcm)
+            parent.append(0, pcm)
+            parent.state = {
+                "stage": "music",
+                "prefix": [2],
+                "ids": [3, *range(2000, 2100)],
+                "music_tokens": list(range(frames)),
+                "music_id_range": [2000, 34767],
+                "condition": {"duration_seconds": 12},
+                "lm_complete": True,
+            }
+            branch = parent.fork(root, 7, 2, overrides={"duration": 24, "max_duration": 30})
+            self.assertEqual((branch.options["duration"], branch.options["max_duration"]), (24, 30))
+            self.assertEqual(branch.options["loop_depth"], 3)
+            self.assertEqual(branch.state["retake_plan_duration"], 24)
+            self.assertEqual(branch.state["ids"], [3, *range(2000, 2050)])
+            self.assertEqual(branch.state["music_tokens"], list(range(50)))
+            self.assertEqual(branch.pcm.read_bytes(), pcm[: 50 * SAMPLES_PER_FRAME].tobytes())
+            self.assertEqual(parent.options["duration"], 12)
+            self.assertNotIn("retake_plan_duration", parent.state)
+            self.assertEqual(len(parent.state["music_tokens"]), frames)
+            with self.assertRaises(ValueError):
+                parent.fork(root, 7, 2, overrides={"duration": 1})
+            ordinary = parent.fork(root, 7, 2)
+            self.assertNotIn("retake_plan_duration", ordinary.state)
+            self.assertEqual(ordinary.options["loop_depth"], 3)
+
     def test_score_retake_keeps_token_cursor(self):
         with TemporaryDirectory() as path:
             root = Path(path)

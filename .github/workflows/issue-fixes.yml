@@ -1,0 +1,42 @@
+name: Validate isolated issue fixes
+on:
+  push:
+    branches: ['ci/issue-fixes']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web:
+    name: WebUI / ${{ matrix.ref }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['fix/83-library-delete', 'fix/79-stable-playback', 'feature/79-generation-inputs-json']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check src/web/app.js
+      - run: node --test src/tests/web/*.test.cjs
+  rust:
+    name: Rust / ${{ matrix.ref }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['fix/92-turing-staged', 'fix/98-cuda-device-binding']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

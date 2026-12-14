@@ -159,6 +159,17 @@ pub fn decide(
         || environment("ACEMUSIC_AUTO_CONFIG").as_deref() == Some("0")
         || (recommended.is_none() && mode != "manual");
     if off {
+        // The saved MLX width is an explicit user preference, not a hardware recommendation.
+        // Disabling automatic tuning must not silently revert it to 4-bit.
+        if hardware.unified_memory
+            && !flags.other_runtime
+            && !flags.bits
+            && let Some(bits) = flags.mlx_bits
+            && let Some(precision) = mlx_precision(bits)
+        {
+            launch.arguments.extend(["--bits".into(), bits.to_string()]);
+            report["applied"] = json!({"precision": precision.name()});
+        }
         launch.report = report;
         return launch;
     }
@@ -914,6 +925,35 @@ mod tests {
                 .arguments
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn saved_mlx_precision_survives_disabled_automatic_tuning() {
+        let root = models(&["lm", "dit", "decoder"]);
+        let flags = Flags {
+            mlx_bits: Some(8),
+            ..Flags::default()
+        };
+        let hardware = mac("Apple M2");
+        let off = json!({"mode": "off"});
+        let launch = decide(&hardware, &flags, &off, &root, &|_| None);
+        assert_eq!(argument(&launch, "--bits"), Some("8"));
+        assert_eq!(launch.report["applied"]["precision"], "int8");
+        let env_off = decide(&hardware, &flags, &json!({}), &root, &|name| {
+            (name == "ACEMUSIC_AUTO_CONFIG").then(|| "0".into())
+        });
+        assert_eq!(argument(&env_off, "--bits"), Some("8"));
+        let explicit = Flags {
+            bits: true,
+            ..flags
+        };
+        assert!(decide(&hardware, &explicit, &off, &root, &|_| None).arguments.is_empty());
+        let other = Flags {
+            other_runtime: true,
+            mlx_bits: Some(8),
+            ..Flags::default()
+        };
+        assert!(decide(&hardware, &other, &off, &root, &|_| None).arguments.is_empty());
     }
 
     #[test]

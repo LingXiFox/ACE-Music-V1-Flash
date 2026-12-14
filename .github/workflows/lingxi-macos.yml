@@ -1,0 +1,52 @@
+name: LingXi Apple Silicon CLI
+
+on:
+  push:
+    branches: ['lingxi/dev']
+    paths:
+      - 'acemusic/**'
+      - 'src/crates/acemusic/**'
+      - 'src/web/**'
+      - 'src/tools/build_native_archive.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/workflows/lingxi-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lingxi-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Confirm native Apple Silicon target
+        run: test "$(rustc --print host-tuple)" = aarch64-apple-darwin
+      - name: Build and test native CLI
+        run: |
+          cargo test --locked -p acemusic
+          cargo build --locked --release -p acemusic
+          python src/tools/write_cli_reference.py --check --binary target/release/acemusic
+      - name: Package with upstream archive builder
+        run: python src/tools/build_native_archive.py --binary target/release/acemusic
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lingxi-acemusic-macos-arm64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          compression-level: 0

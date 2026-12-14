@@ -155,6 +155,45 @@ class RuntimeInstallTest(unittest.TestCase):
         self.assertTrue(all(name.startswith("step15") for name in report["folders"]))
         self.assertFalse((self.root / "step15").exists())
 
+    def test_download_preview_inherits_saved_recipe_without_changing_settings(self):
+        path = self.root / "config/acemusic/settings.json"
+        path.parent.mkdir(parents=True)
+        models = self.root / "user models"
+        original = json.dumps(
+            {
+                "models": str(models),
+                "audio": str(self.root / "songs"),
+                "launch": {
+                    "model": "ace-step-1.5",
+                    "step_lm": "0.6B",
+                    "step_dit": "turbo",
+                    "step_vae": "scragvae",
+                    "mode": "off",
+                    "loop_depth": 3,
+                },
+            }
+        )
+        path.write_text(original, encoding="utf-8")
+        command = [str(BINARY), "download", "--dry-run", "--json"]
+        env = dict(self.env, HF_ENDPOINT="http://127.0.0.1:1")
+        result = subprocess.run(
+            command, cwd=self.root, env=env, capture_output=True, text=True, check=True, timeout=10,
+        )
+        report = json.loads(result.stdout)
+        self.assertEqual(Path(report["models"]), models)
+        self.assertEqual(
+            (report["step_lm"], report["step_dit"], report["step_vae"]),
+            ("0.6B", ["turbo"], "scragvae"),
+        )
+        self.assertGreater(report["remaining_bytes"], 0)
+        self.assertFalse(models.exists())
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+        override = subprocess.run(
+            [*command, "--model", "yue2"], cwd=self.root, env=env, capture_output=True, text=True, check=True, timeout=10,
+        )
+        self.assertEqual(json.loads(override.stdout)["model"], "yue2")
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+
     def launch_until_preflight(self, *args, **environment):
         # No weights: the native launcher must stop at preflight, before any model loads.
         process = subprocess.Popen(

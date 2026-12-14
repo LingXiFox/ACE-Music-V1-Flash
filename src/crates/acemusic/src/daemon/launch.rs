@@ -168,7 +168,7 @@ pub fn decide(
             && recommended
                 .as_ref()
                 .is_some_and(|plan| plan.runtime == Runtime::Mlx)
-            && acemusic::models::mlx_width(models, None) == Some(8)
+            && acemusic::models::flash_mlx_width(models, flags.mlx_bits, false, false) == Some(8)
         {
             launch.arguments.extend(["--bits".into(), "8".into()]);
             report["applied"]["precision"] = json!("int8");
@@ -210,11 +210,8 @@ pub fn decide(
         // An explicit target or --bits always wins. If a different folder
         // only has another width, use it for this launch and keep the preference.
         let saved = flags.mlx_bits.filter(|bits| mlx_precision(*bits).is_some());
-        let resolved = if flags.target.is_some() {
-            saved
-        } else {
-            acemusic::models::mlx_width(models, saved).or(saved)
-        };
+        let resolved =
+            acemusic::models::flash_mlx_width(models, saved, true, flags.target.is_some());
         if !flags.bits
             && let Some(bits) = resolved
             && (saved.is_some() || bits != 4)

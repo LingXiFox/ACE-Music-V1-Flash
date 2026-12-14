@@ -402,6 +402,15 @@ pub fn mlx_target(root: &Path, precision: Precision) -> PathBuf {
         .unwrap_or_else(|| root.join("lm"))
 }
 
+/// Map a local target to its known repository folder, not a prefix match.
+pub fn published_mlx_target(path: &Path, remote: &[RemoteFile]) -> Option<&'static str> {
+    let local = path.file_name()?;
+    MLX_FOLDERS
+        .into_iter()
+        .chain(["lm"])
+        .find(|name| std::ffi::OsStr::new(name) == local && published(remote, name))
+}
+
 /// The runtime whose folders a download fetches on this system.
 ///
 /// An AMD GPU on Linux samples the language model in vLLM, which reads a checkpoint
@@ -566,24 +575,55 @@ pub fn preview_bytes(root: &Path, files: &[RemoteFile]) -> u64 {
 fn estimate_bytes(root: &Path, files: &[RemoteFile], preview: bool) -> u64 {
     files
         .iter()
-        .map(|file| {
-            let Ok(target) = local(root, file) else {
-                return file.size;
-            };
-            let length = |path: &Path| fs::metadata(path).map(|data| data.len()).ok();
-            let present = if preview && file.size >= 16 * 1024 * 1024 {
-                fs::metadata(&target).is_ok_and(|m| m.is_file() && m.len() == file.size)
-            } else {
-                file.estimated_match(&target).unwrap_or(false)
-            };
-            if present {
-                0
-            } else {
-                file.size
-                    .saturating_sub(length(&partial(&target, file)).unwrap_or(0))
-            }
-        })
+        .map(|file| estimate_file(root, file, preview).0)
         .sum()
+}
+
+fn estimate_file(root: &Path, file: &RemoteFile, preview: bool) -> (u64, &'static str) {
+    let Ok(target) = local(root, file) else {
+        return (file.size, "unusable path");
+    };
+    let present = if preview && file.size >= 16 * 1024 * 1024 {
+        fs::metadata(&target).is_ok_and(|m| m.is_file() && m.len() == file.size)
+    } else {
+        file.estimated_match(&target).unwrap_or(false)
+    };
+    if present {
+        return (0, "present");
+    }
+    let resumed = fs::metadata(partial(&target, file))
+        .map(|data| data.len())
+        .unwrap_or(0);
+    let reason = if resumed != 0 {
+        "incomplete download"
+    } else if target.exists() {
+        "different size or checksum"
+    } else {
+        "missing"
+    };
+    (file.size.saturating_sub(resumed), reason)
+}
+
+#[derive(Serialize)]
+pub struct MissingFile<'a> {
+    pub path: &'a str,
+    pub bytes: u64,
+    pub reason: &'static str,
+}
+
+/// Detail the same transfer estimate used by remaining(), without a second check.
+pub fn missing_files<'a>(root: &Path, files: &'a [RemoteFile]) -> Vec<MissingFile<'a>> {
+    files
+        .iter()
+        .filter_map(|file| {
+            let (bytes, reason) = estimate_file(root, file, false);
+            (bytes != 0).then_some(MissingFile {
+                path: &file.path,
+                bytes,
+                reason,
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug)]
@@ -988,6 +1028,39 @@ mod tests {
     }
 
     #[test]
+    fn reports_only_outstanding_bytes_and_why_each_file_needs_transfer() {
+        let root = folder("plan-details");
+        fs::create_dir_all(root.join("lm-mlx-8bit")).unwrap();
+        fs::write(root.join("lm-mlx-8bit/config.json"), b"{}").unwrap();
+        fs::write(root.join("lm-mlx-8bit/model.safetensors"), b"x").unwrap();
+        fs::create_dir_all(root.join("decoder")).unwrap();
+        fs::write(root.join("decoder/model.safetensors.part"), b"123").unwrap();
+        let manifest = [
+            file("lm-mlx-8bit/config.json", 2),
+            file("lm-mlx-8bit/model.safetensors", 9),
+            file("lm-mlx-8bit/tokenizer.json", 4),
+            file("decoder/model.safetensors", 7),
+        ];
+        let missing = missing_files(&root, &manifest);
+        assert_eq!(missing.len(), 3);
+        assert_eq!(
+            (missing[0].path, missing[0].reason, missing[0].bytes),
+            (
+                "lm-mlx-8bit/model.safetensors",
+                "different size or checksum",
+                9
+            )
+        );
+        assert_eq!((missing[1].reason, missing[1].bytes), ("missing", 4));
+        assert_eq!(
+            (missing[2].reason, missing[2].bytes),
+            ("incomplete download", 4)
+        );
+        assert_eq!(remaining(&root, &manifest), 17);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn same_length_git_blobs_require_the_published_contents() {
         let root = folder("git-blob");
         fs::create_dir_all(&root).unwrap();
@@ -1117,6 +1190,14 @@ mod tests {
         assert_eq!(
             chosen(Runtime::Mlx, Precision::Bf16),
             ["lm", "drafter", "dit", "decoder"]
+        );
+        assert_eq!(
+            published_mlx_target(Path::new("existing models/lm"), &remote),
+            Some("lm")
+        );
+        assert_eq!(
+            published_mlx_target(Path::new("existing models/lm-mlx-8bit"), &remote),
+            None
         );
         // An AMD GPU: vLLM's quantized folder on Linux, the released one on Windows.
         assert_eq!(

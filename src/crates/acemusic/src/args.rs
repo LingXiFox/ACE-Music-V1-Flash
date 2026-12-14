@@ -83,6 +83,20 @@ fn model_options(command: Command, multiple: bool) -> Command {
         })
 }
 
+/// Provision the saved recipe unless a Flash-only precision was requested.
+pub fn provision_selection(
+    options: &ArgMatches,
+    saved: &serde_json::Value,
+) -> anyhow::Result<acemusic::addons::Addons> {
+    let flash = options.get_one::<String>("precision").is_some();
+    let saved = if flash {
+        &serde_json::Value::Null
+    } else {
+        saved
+    };
+    model_selection(options, saved)
+}
+
 pub fn model_selection(
     options: &ArgMatches,
     saved: &serde_json::Value,
@@ -423,6 +437,15 @@ mod tests {
                 .yue2
         );
         for cmd in ["download", "setup", "serve"] {
+            let inherited = select(&["acemusic", cmd]).unwrap().step.unwrap();
+            assert_eq!((inherited.lm, inherited.dits()), ("0.6B", vec!["turbo"]));
+            if cmd != "serve" {
+                let matches = parser()
+                    .try_get_matches_from(["acemusic", cmd, "--precision", "int8"])
+                    .unwrap();
+                let (_, options) = matches.subcommand().unwrap();
+                assert!(!super::provision_selection(options, &saved).unwrap().any());
+            }
             for args in [
                 ["--model", "flash", "--step-dit", "sft"],
                 ["--model", "flash", "--step-vae", "scragvae"],

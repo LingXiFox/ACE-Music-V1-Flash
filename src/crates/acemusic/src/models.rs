@@ -63,6 +63,25 @@ pub fn mlx_width(folder: &Path, preferred: Option<u8>) -> Option<u8> {
     })
 }
 
+/// Flash's launch width when no explicit width was supplied. Disabling automatic
+/// configuration keeps the engine default, except when only the 8-bit weights
+/// can be loaded. Neither a temporary fallback nor a custom target is persisted.
+pub fn flash_mlx_width(
+    folder: &Path,
+    preferred: Option<u8>,
+    automatic: bool,
+    custom_target: bool,
+) -> Option<u8> {
+    let preferred = preferred.filter(|bits| mlx_precision(*bits).is_some());
+    if !automatic {
+        return (!custom_target && mlx_width(folder, None) == Some(8)).then_some(8);
+    }
+    if custom_target {
+        return preferred;
+    }
+    mlx_width(folder, preferred).or(preferred)
+}
+
 impl Inspection {
     /// A CLI width is mandatory, unlike a remembered preference.
     pub fn mlx_ready(&self, explicit: Option<&str>) -> bool {
@@ -192,6 +211,24 @@ mod tests {
         // BF16 was wanted and only INT8 is installed: the substitution is reported.
         assert_eq!(complete.loads, Some(Precision::Int8));
         assert!(complete.note.unwrap().contains("loading int8 instead"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn mlx_width_for_provisioning_matches_launch_with_auto_on_or_off() {
+        let root = std::env::temp_dir().join(format!("acemusic-mlx-width-{}", uuid::Uuid::new_v4()));
+        let install = |name: &str| {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("config.json"), "{}").unwrap();
+        };
+        install("lm-mlx-8bit");
+        assert_eq!(flash_mlx_width(&root, Some(8), true, false), Some(8));
+        assert_eq!(flash_mlx_width(&root, Some(8), false, false), Some(8));
+        assert_eq!(flash_mlx_width(&root, Some(4), true, false), Some(8));
+        assert_eq!(flash_mlx_width(&root, Some(4), true, true), Some(4));
+        install("lm");
+        assert_eq!(flash_mlx_width(&root, Some(8), true, false), Some(8));
+        assert_eq!(flash_mlx_width(&root, Some(8), false, false), None);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

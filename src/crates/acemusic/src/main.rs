@@ -110,30 +110,39 @@ fn download_optional(
 /// Face or ModelScope, into the models folder, which is then saved as the one to use.
 fn download(options: &clap::ArgMatches, python: Option<&std::path::Path>) -> anyhow::Result<i32> {
     use acemusic::fetch::{self, Hub, Source};
+    use acemusic::models::{flash_mlx_width, mlx_precision, saved_mlx_width};
     use acemusic::plan::{Precision, Runtime};
-    let selection = args::model_selection(options, &serde_json::Value::Null)?;
+    let saved = acemusic::settings::read();
+    let selection = args::provision_selection(options, &saved["launch"])?;
     if selection.any() {
         return download_optional(options, selection);
     }
     let gib = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
     let json = options.get_flag("json");
     let quiet = options.get_flag("quiet") || json;
-    let saved = acemusic::settings::read();
     let plan = acemusic::plan::recommend(&acemusic::hardware::detect());
     let runtime = plan.as_ref().map_or(Runtime::Vllm, |plan| plan.runtime);
-    // As the service decides: a flag, the saved manual choice, the recommendation.
-    let precision = options
+    let root = model_directory(options, &saved)?;
+    let explicit = options
         .get_one::<String>("precision")
-        .map(String::as_str)
+        .and_then(|value| Precision::parse(value));
+    let automatic = saved["launch"]["mode"] != "off"
+        && std::env::var("ACEMUSIC_AUTO_CONFIG").as_deref() != Ok("0");
+    let precision = explicit
         .or_else(|| {
-            saved["launch"]["precision"]
-                .as_str()
-                .filter(|_| saved["launch"]["mode"] == "manual")
+            if runtime == Runtime::Mlx {
+                flash_mlx_width(&root, saved_mlx_width(&saved), automatic, false)
+                    .and_then(mlx_precision)
+            } else if automatic && saved["launch"]["mode"] == "manual" {
+                saved["launch"]["precision"]
+                    .as_str()
+                    .and_then(Precision::parse)
+            } else {
+                None
+            }
         })
-        .and_then(Precision::parse)
         .or(plan.as_ref().map(|plan| plan.precision))
         .unwrap_or(Precision::Bf16);
-    let root = model_directory(options, &saved)?;
     let preparing = python.is_some();
     // Concurrent setup processes must not share a partial download or conversion.
     let _setup_lock = if preparing {
@@ -229,8 +238,17 @@ fn download(options: &clap::ArgMatches, python: Option<&std::path::Path>) -> any
         precision,
         &remote,
     );
-    // Keep a working local LM, including its precision, when only the drafter is missing.
-    let kept = installed.filter(|_| preparing);
+    // An explicit width still asks for that published checkpoint. Otherwise,
+    // keep a compatible local MLX target, including BF16 that quantizes on load.
+    let reuse_mlx = runtime == Runtime::Mlx && explicit.is_none();
+    let kept = installed.filter(|_| preparing || reuse_mlx);
+    if reuse_mlx
+        && let Some(folder) = kept
+            .as_deref()
+            .and_then(|path| fetch::published_mlx_target(path, &remote))
+    {
+        folders[0] = folder;
+    }
     let target = kept.clone().unwrap_or_else(|| root.join(folders[0]));
     let drafter = drafter_for(&target, &|folder| fetch::published(&remote, folder));
     if preparing {
@@ -239,7 +257,7 @@ fn download(options: &clap::ArgMatches, python: Option<&std::path::Path>) -> any
         } else {
             vec![folders[0], drafter]
         };
-    } else {
+    } else if !reuse_mlx {
         fetch::include_installed(&mut folders, &remote, &root);
     }
     let extra = acemusic::addons::Addons {
@@ -249,7 +267,8 @@ fn download(options: &clap::ArgMatches, python: Option<&std::path::Path>) -> any
     let files = fetch::select(&remote, &folders);
     let (extra_total, extra_remaining) = extra.offer(&root, &mut folders);
     let total: u64 = files.iter().map(|file| file.size).sum::<u64>() + extra_total;
-    let needed = fetch::remaining(&root, &files) + extra_remaining;
+    let missing = fetch::missing_files(&root, &files);
+    let needed = missing.iter().map(|file| file.bytes).sum::<u64>() + extra_remaining;
     if !quiet {
         eprintln!("Source   {} ({})", hub.endpoint, hub.repository);
         eprintln!("Folder   {}", root.display());
@@ -259,11 +278,23 @@ fn download(options: &clap::ArgMatches, python: Option<&std::path::Path>) -> any
             gib(total),
             gib(needed)
         );
+        for file in missing.iter().take(6) {
+            eprintln!("  {}: {} ({} bytes)", file.path, file.reason, file.bytes);
+        }
+        if missing.len() > 6 {
+            eprintln!("  … and {} other files", missing.len() - 6);
+        }
+        if extra_remaining != 0 {
+            eprintln!("  SheetSage2: {extra_remaining} bytes still to download");
+        }
     }
     let report = |downloaded: bool| {
         serde_json::json!({
             "models": root, "source": hub.source, "repository": hub.repository, "folders": folders,
             "bytes": total, "remaining_bytes": if downloaded { 0 } else { needed }, "downloaded": downloaded,
+            "precision": precision.name(),
+            "missing": if downloaded { serde_json::json!([]) } else { serde_json::json!(missing) },
+            "optional_remaining_bytes": if downloaded { 0 } else { extra_remaining },
         })
     };
     if !preparing && options.get_flag("dry-run") {
@@ -434,10 +465,20 @@ fn run() -> anyhow::Result<i32> {
         return Ok(0);
     };
     if name == "setup" {
-        let selection = args::model_selection(options, &serde_json::Value::Null)?;
+        let saved = acemusic::settings::read();
+        let selection = args::provision_selection(options, &saved["launch"])?;
+        let install_model = ["model", "step-lm", "step-dit", "step-vae"]
+            .iter()
+            .any(|name| options.value_source(name) == Some(clap::parser::ValueSource::CommandLine));
+        // An inherited recipe selects the environment but does not request new weights.
+        let explicit = if install_model {
+            selection
+        } else {
+            Default::default()
+        };
         let extra = acemusic::addons::Addons {
             sheetsage2: options.get_flag("sheetsage2"),
-            ..selection
+            ..explicit
         };
         if selection.any() && options.get_flag("with-drafter") {
             anyhow::bail!("A drafter requires Flash");
@@ -453,7 +494,6 @@ fn run() -> anyhow::Result<i32> {
         };
         let mut report = serde_json::json!({"ready":true});
         if extra.any() {
-            let saved = acemusic::settings::read();
             let root = model_directory(options, &saved)?;
             let mut last = String::new();
             extra.setup(
@@ -472,7 +512,7 @@ fn run() -> anyhow::Result<i32> {
             if extra.sheetsage2 {
                 values["sheetsage2"] = serde_json::json!(root.join("sheetsage2"));
             }
-            if selection.any() {
+            if install_model && selection.any() {
                 let mut recipe = serde_json::json!({"model":"yue2"});
                 if selection.step10 {
                     recipe["model"] = acemusic::addons::STEP10_MODEL.into();
@@ -511,7 +551,11 @@ fn run() -> anyhow::Result<i32> {
             report["yue2"] = extra.yue2.into();
             report["sheetsage2"] = extra.sheetsage2.into();
         }
-        let python = if selection.step10 {
+        let python = if selection.any() && !install_model {
+            let runtime =
+                acemusic::runtime::Launch::resolve(&serde_json::Value::Null, &saved["launch"]);
+            Some(runtime.executor.prepare(progress)?)
+        } else if selection.step10 {
             acemusic::runtime::Profile::Step10.preferred().python()
         } else if selection.step.is_some() {
             acemusic::runtime::Profile::Step15.preferred().python()

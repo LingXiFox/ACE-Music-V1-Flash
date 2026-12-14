@@ -285,8 +285,6 @@ impl Client<'_> {
     }
 
     pub(super) fn retake(&self) -> Result<()> {
-        self.ensure()?;
-        let source = self.song_id(self.required("song"))?;
         let at = self.args.get_one::<f64>("at").context("Missing --at")?;
         if !at.is_finite() {
             bail!("retake cut must be finite");
@@ -296,10 +294,18 @@ impl Client<'_> {
             .get_one::<i64>("seed")
             .copied()
             .unwrap_or_else(|| (rand::random::<u32>() % (i32::MAX as u32)) as i64);
-        let reply = self.post(
-            &format!("/api/sessions/{source}/retake"),
-            json!({"seconds":at,"seed":seed}),
-        )?;
+        let mut request = json!({"seconds":at,"seed":seed});
+        for (flag, key) in [("duration", "duration"), ("max-duration", "max_duration")] {
+            if let Some(value) = self.args.get_one::<f64>(flag).copied() {
+                if !value.is_finite() || value < 0.08 {
+                    bail!("{flag} must be finite and at least 0.08");
+                }
+                request[key] = json!(value.min(600.0));
+            }
+        }
+        self.ensure()?;
+        let source = self.song_id(self.required("song"))?;
+        let reply = self.post(&format!("/api/sessions/{source}/retake"), request)?;
         let key = id(&reply)?;
         self.say(format!(
             "Song {}: {} kept up to {at} s, the rest written again",

@@ -490,6 +490,8 @@ Options:
       --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav]
       --at <at>                      Seconds to keep
       --seed <seed>                  New sampling seed
+      --duration <duration>          New total duration in seconds; audio-only Retake
+      --max-duration <max-duration>  New maximum duration in seconds; audio-only Retake
   -h, --help                         Print help
 ```
 

@@ -409,6 +409,17 @@ class Compatibility(unittest.TestCase):
         self.compare(["stop", FIRST, "--json"])
         self.compare(["resume", FIRST, "-o", "song.flac", "--json"])
         self.compare(["retake", FIRST, "--at", "12", "--seed", "43", "-o", "song.flac", "--json"])
+        result, writes = self.invoke(
+            ["retake", FIRST, "--at", "12", "--seed", "43", "--duration", "280", "--max-duration", "601", "--json"]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertIn(
+            (f"/api/sessions/{FIRST}/retake", {"seconds": 12, "seed": 43, "duration": 280, "max_duration": 600}),
+            writes,
+        )
+        result, writes = self.invoke(["retake", FIRST, "--at", "12", "--duration", "NaN", "--json"])
+        self.assertEqual(result.returncode, 1, result.stderr.decode())
+        self.assertEqual(writes, [])
         self.compare(["pause", "--json"], setup=lambda f: setattr(f, "active", True))
         self.compare(
             ["run", "Folk", "--json"],

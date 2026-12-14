@@ -11,6 +11,7 @@ Score-export references intentionally add score_file/score_format beside saved a
 and file/format for `score -o --json`. Model requests and existing audio fields are unchanged.
 """
 
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -34,6 +35,7 @@ SECOND = "b" * 32
 CREATED = "c" * 32
 UPLOADED = "d" * 32
 AUDIO = b"fLaC\x00\x01\x02test audio payload"
+FIXTURE_UPDATED = 1700000000
 
 
 class Fixture:
@@ -134,7 +136,7 @@ class Fixture:
                     "title": self.title if key == FIRST else "Other song",
                     "seconds": 30,
                     "status": self.status,
-                    "updated": 1700000000,
+                    "updated": FIXTURE_UPDATED,
                     "caption": self.caption,
                     "seed": 42,
                     "rating": 0,
@@ -285,6 +287,21 @@ class Compatibility(unittest.TestCase):
                 if b"\0" not in result.stdout and self.utf8(result.stdout)
                 else result.stdout
             )
+            if args == ["list"] and expected == 0:
+                # The recorded Python CLI reference used UTC+8. The real CLI displays
+                # local time; verify that first, then compare the rest of the exact output
+                # against the unchanged historical reference on every runner.
+                fmt = "%Y-%m-%d %H:%M"
+                local_stamp = datetime.fromtimestamp(FIXTURE_UPDATED).strftime(fmt)
+                reference_stamp = datetime.fromtimestamp(
+                    FIXTURE_UPDATED, timezone(timedelta(hours=8))
+                ).strftime(fmt)
+                lines = data.decode().splitlines(keepends=True)
+                self.assertEqual(len(lines), 3)
+                for index in (1, 2):
+                    self.assertTrue(lines[index].endswith(local_stamp + "\n"), lines[index])
+                    lines[index] = lines[index][: -len(local_stamp + "\n")] + reference_stamp + "\n"
+                data = "".join(lines).encode()
             stdout = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
         return dict(
             args=args,

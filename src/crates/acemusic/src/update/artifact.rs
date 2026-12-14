@@ -67,6 +67,47 @@ pub fn verify_archive(mut reader: impl Read, sidecar: &str, asset: &str) -> Resu
     Ok(())
 }
 
+/// The native release archive must contain only this executable. Write it to
+/// a fresh staging file; on error the caller must discard that staging file.
+pub fn unpack_tar_gz(reader: impl Read, mut staging: impl std::io::Write) -> Result<()> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(reader));
+    let mut entries = archive.entries().context("Invalid CLI archive")?;
+    let mut entry = entries.next().context("CLI archive is empty")??;
+    if entry.path_bytes().as_ref() != b"acemusic" || !entry.header().entry_type().is_file() {
+        bail!("CLI archive must contain the regular file acemusic");
+    }
+    let size = entry.size();
+    if size == 0 || size > 256 * 1024 * 1024 {
+        bail!("CLI executable size is out of range");
+    }
+    if std::io::copy(&mut entry, &mut staging)? != size {
+        bail!("CLI archive ended before the executable was complete");
+    }
+    if entries.next().is_some() {
+        bail!("CLI archive contains unexpected entries");
+    }
+    Ok(())
+}
+
+/// Attempt one same-directory replacement; do not unlink the destination on
+/// failure (including a locked Windows executable). The caller must stage,
+/// verify and back up the executable before invoking this operation.
+pub fn replace_executable(staged: &std::path::Path, installed: &std::path::Path) -> Result<()> {
+    if staged == installed || staged.parent() != installed.parent() {
+        bail!("CLI replacement must use a distinct sibling staging file");
+    }
+    for path in [staged, installed] {
+        if !std::fs::symlink_metadata(path)
+            .with_context(|| format!("Cannot inspect {}", path.display()))?
+            .is_file()
+        {
+            bail!("Not a regular CLI executable: {}", path.display());
+        }
+    }
+    std::fs::rename(staged, installed)
+        .with_context(|| format!("Could not replace {}", installed.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,5 +136,47 @@ mod tests {
         assert!(verify_archive(&b"corrupt"[..], &valid, asset).is_err());
         assert!(verify_archive(&bytes[..], &valid, "different.tar.gz").is_err());
         assert!(verify_archive(&bytes[..], &format!("{valid}extra"), asset).is_err());
+    }
+
+    fn fixture_tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut builder = tar::Builder::new(encoder);
+        for (name, data) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o755);
+            header.set_size(data.len() as u64);
+            header.set_cksum();
+            builder.append_data(&mut header, name, *data).unwrap();
+        }
+        builder.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn unpack_only_the_expected_executable() {
+        let good = fixture_tar(&[("acemusic", b"new program")]);
+        let mut output = Vec::new();
+        unpack_tar_gz(&good[..], &mut output).unwrap();
+        assert_eq!(output, b"new program");
+        let extra = fixture_tar(&[("acemusic", b"candidate"), ("extra", b"unexpected")]);
+        assert!(unpack_tar_gz(&extra[..], Vec::new()).is_err());
+        let wrong = fixture_tar(&[("other", b"candidate")]);
+        assert!(unpack_tar_gz(&wrong[..], Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_rejected_replacement_keeps_the_installed_executable() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("acemusic-replace-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let installed = root.join("acemusic");
+        let staged = root.join("candidate");
+        fs::write(&installed, b"old").unwrap();
+        assert!(replace_executable(&staged, &installed).is_err());
+        assert_eq!(fs::read(&installed).unwrap(), b"old");
+        fs::write(&staged, b"new").unwrap();
+        replace_executable(&staged, &installed).unwrap();
+        assert_eq!(fs::read(&installed).unwrap(), b"new");
+        assert!(!staged.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

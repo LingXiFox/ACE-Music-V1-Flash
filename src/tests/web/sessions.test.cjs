@@ -185,3 +185,35 @@ test('Generate audio from a transcribed score makes a cover, not an ABC Retake',
   vm.runInContext('scoreTranscribed=true', ctx);
   assert.equal(ctx.modelScore(), false);
 });
+
+
+test('audio Retake only forwards form durations when explicitly enabled', () => {
+  const calls = [], errors = [];
+  const field = value => ({value, reportValidity: () => true});
+  const elements = {
+    "retake": {},
+    "retake-seed": {value: "27"},
+    "cut": {value: "12.48"},
+    "retake-use-duration": {checked: false},
+    "form": {elements: {duration: field("280"), max_duration: field("600")}},
+  };
+  const ctx = vm.createContext({
+    $: id => elements[id],
+    active: {options: {abc: false}},
+    control: (action, payload) => calls.push([action, JSON.parse(JSON.stringify(payload))]),
+    error: message => errors.push(message),
+  });
+  vm.runInContext(section("function seedForRetake()", '$("score-audio").onclick'), ctx);
+  elements.retake.onclick();
+  assert.deepEqual(calls[0], ["retake", {seconds: 12.48, seed: 27}]);
+  elements["retake-use-duration"].checked = true;
+  elements.retake.onclick();
+  assert.deepEqual(calls[1], ["retake", {seconds: 12.48, seed: 27, duration: 280, max_duration: 600}]);
+  elements.form.elements.max_duration.value = "";
+  elements.retake.onclick();
+  assert.deepEqual(calls[2], ["retake", {seconds: 12.48, seed: 27, duration: 280}]);
+  ctx.active.options.abc = true;
+  elements.retake.onclick();
+  assert.equal(calls.length, 3);
+  assert.equal(errors.length, 1);
+});

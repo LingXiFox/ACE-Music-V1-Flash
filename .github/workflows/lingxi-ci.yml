@@ -1,0 +1,50 @@
+name: LingXi regression tests
+
+on:
+  push:
+    branches: ['lingxi/dev', 'feature/**', 'fix/**']
+  pull_request:
+    branches: ['lingxi/dev']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lingxi-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Model-free Python dependencies
+        run: python -m pip install numpy pyyaml loguru
+      - name: Session, timeline, LM and engine regressions
+        run: >-
+          PYTHONPATH=src:. python -m unittest -v
+          tests.test_session tests.test_lm_prompt tests.test_lm_telemetry
+          tests.test_timeline tests.test_concurrency tests.test_engine_boundary
+      - name: WebUI regression tests
+        run: node --test src/tests/web/*.test.cjs
+      - name: Rust build and tests
+        run: |
+          cargo build --locked -p acemusic
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked -p acemusic
+      - name: CLI reference and HTTP fixtures
+        run: |
+          python src/tools/write_cli_reference.py --check
+          python src/tests/cli/compatibility.py

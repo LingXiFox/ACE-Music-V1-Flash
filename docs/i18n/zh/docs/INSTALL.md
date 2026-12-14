@@ -33,7 +33,7 @@
 
 ## 安装
 
-一行命令即可安装 `acemusic` 程序、Python 环境，以及适合你所用 GPU 的模型，执行的步骤与桌面客户端首次启动时相同：
+首次安装时，一行命令即可安装 `acemusic` 程序、Python 环境和适合你所用 GPU 的模型。安装路径下已有 CLI 时，脚本仅替换程序，不改动正在运行的服务、设置或模型：
 
 ```sh
 curl -fsSL https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.sh | sh    # macOS (Apple silicon), Linux (x86-64)

@@ -33,7 +33,7 @@ Moore Threads の GPU には自動構成も `acemusic setup` の経路もあり�
 
 ## インストール
 
-次の 1 行で、`acemusic` プログラム、Python 環境、GPU に合ったモデルをインストールできます。デスクトップクライアントの初回起動時と同じ手順を実行します。
+初回は次の 1 行で、`acemusic` プログラム、Python 環境、GPU に合ったモデルをインストールできます。インストール先に CLI がすでにある場合はプログラムだけを置き換え、実行中のサービス、設定、モデルには手を加えません。
 
 ```sh
 curl -fsSL https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.sh | sh    # macOS (Apple silicon), Linux (x86-64)

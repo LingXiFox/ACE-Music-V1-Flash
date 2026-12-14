@@ -27,7 +27,7 @@ Native clients prepare their Python environment with uv. Developers need Python 
 
 ## Install
 
-One line installs the `acemusic` program, its Python environment and the models for your GPU, the same steps the desktop client runs on first start:
+On a first install, one line installs the `acemusic` program, its Python environment and the models for your GPU. If a CLI already exists at the install path, the scripts replace only the program. They leave the running service, settings and models alone:
 
 ```sh
 curl -fsSL https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.sh | sh    # macOS (Apple silicon), Linux (x86-64)

@@ -33,7 +33,7 @@ Moore Threads GPU에는 자동 구성이 없고 `acemusic setup` 경로도 없�
 
 ## 설치
 
-한 줄 명령으로 `acemusic` 프로그램, Python 환경, GPU에 맞는 모델을 설치합니다. 데스크톱 클라이언트가 처음 시작할 때도 같은 단계를 수행합니다.
+처음에는 한 줄 명령으로 `acemusic` 프로그램, Python 환경, GPU에 맞는 모델을 설치합니다. 설치 경로에 CLI가 이미 있으면 프로그램만 교체하며 실행 중인 서비스, 설정, 모델은 변경하지 않습니다.
 
 ```sh
 curl -fsSL https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.sh | sh    # macOS (Apple silicon), Linux (x86-64)

@@ -39,7 +39,11 @@ impl<'a> Transaction<'a> {
     /// Takes a verified, executable candidate already staged beside the
     /// installed binary. The current executable is never removed first.
     pub fn install(&self, candidate: &Path) -> Result<()> {
-        let next = digest(&mut regular(candidate)?)?;
+        let mut staged = regular(candidate)?;
+        let next = digest(&mut staged)?;
+        #[cfg(unix)]
+        staged.sync_all().context("Could not flush the staged CLI")?;
+        drop(staged);
         let before = digest(&mut regular(self.installed)?)?;
         if next == before {
             bail!("This CLI executable is already installed");
@@ -56,6 +60,8 @@ impl<'a> Transaction<'a> {
             file.sync_all()?;
             drop(file);
             fs::rename(&temp, &backup).context("Could not save the rollback backup")?;
+            #[cfg(unix)]
+            sync_parent(&backup)?;
             replace_executable(candidate, self.installed)
         })();
         if result.is_err() {
@@ -108,6 +114,17 @@ impl<'a> Transaction<'a> {
     }
 }
 
+#[cfg(unix)]
+fn sync_parent(path: &Path) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    File::open(parent)?
+        .sync_all()
+        .context("Could not flush the rollback backup directory")
+}
+
 fn regular(path: &Path) -> Result<File> {
     if !fs::symlink_metadata(path)?.is_file() {
         bail!("Not a regular CLI file: {}", path.display());
@@ -145,6 +162,14 @@ mod tests {
         update.install(&candidate).unwrap();
         assert_eq!(fs::read(&installed).unwrap(), b"new executable");
         assert!(update.install(&root.join("missing")).is_err());
+        // The valid bytes can be backed up, but promotion across directories
+        // must fail. The rollback for the current executable must still work.
+        let other = root.join("other");
+        fs::create_dir(&other).unwrap();
+        let misplaced = other.join("candidate");
+        fs::write(&misplaced, b"third executable").unwrap();
+        assert!(update.install(&misplaced).is_err());
+        assert_eq!(fs::read(&installed).unwrap(), b"new executable");
         let backup = update.backup(&digest(&mut regular(&installed).unwrap()).unwrap());
         let verified = fs::read(&backup).unwrap();
         fs::write(&backup, b"broken").unwrap();

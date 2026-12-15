@@ -5,6 +5,9 @@
 //! published before the manifest existed is found through GitHub's latest-release API.
 //! The request carries nothing about this computer, and `check_updates: false` in the
 //! settings file stops the automatic checks.
+pub mod artifact;
+pub mod transaction;
+
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{sync::Mutex, time::Duration};

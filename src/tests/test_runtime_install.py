@@ -7,6 +7,7 @@ process invocation, environment isolation, retries and concurrent installation.
 import json
 import os
 import platform
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -114,6 +115,37 @@ class RuntimeInstallTest(unittest.TestCase):
         self.assertEqual(json.loads(again), result)
         self.assertEqual(len(self.calls()), 1)
         self.assertEqual(keep.read_bytes(), b"existing song")
+
+    def test_native_cli_ignores_unrelated_sibling_python(self):
+        directory = self.root / "native bin"
+        directory.mkdir()
+        binary = directory / "acemusic"
+        shutil.copy2(BINARY, binary)
+        sibling = directory / "python"
+        sibling.write_text("#!/bin/sh\nexit 1\n")
+        sibling.chmod(0o755)
+        # Simulate a new native release beside an unrelated Python. With no
+        # weights, serve should stop at preflight after preparing the runtime.
+        result = subprocess.run(
+            [
+                str(binary),
+                "serve",
+                "--port", "0",
+                "--model", "flash",
+                "--models", str(self.root / "models"),
+                "--out", str(self.root / "songs"),
+            ],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("fixture dependency progress", result.stderr)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertTrue(list((self.root / "runtime").glob("*/ready")))
+        self.assertEqual(sibling.read_text(), "#!/bin/sh\nexit 1\n")
 
     def test_model_directories_do_not_change_the_flash_installation(self):
         models = self.root / "models"

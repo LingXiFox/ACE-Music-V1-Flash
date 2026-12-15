@@ -1,0 +1,41 @@
+{
+  "upstream": "5ea44b700136fdbc12cf75cfc3f2048c5efa942f",
+  "branches": [
+    {
+      "n": 94,
+      "branch": "feature/audio-retake-duration",
+      "head": "b5fc665194fe284728582034506dc1b625b709b2",
+      "message": "Merge upstream v0.2.1 and preserve audio Retake duration overrides",
+      "files": [
+        "acemusic/engine.py",
+        "acemusic/session.py",
+        "acemusic/lm/stages.py",
+        "src/web/app.js",
+        "src/web/index.html",
+        "src/web/i18n.js",
+        "src/tests/test_session.py",
+        "src/tests/test_lm_prompt.py",
+        "src/tests/web/sessions.test.cjs"
+      ]
+    },
+    {
+      "n": 95,
+      "branch": "fix/mlx-saved-precision",
+      "head": "9f27c57115c3b199e83110efab57766c9e877160",
+      "message": "Merge upstream v0.2.1 and preserve saved MLX width when tuning is disabled",
+      "files": [
+        "src/crates/acemusic/src/daemon/launch.rs"
+      ]
+    },
+    {
+      "n": 100,
+      "branch": "fix/83-library-delete",
+      "head": "fdccd18f760273153307bbf6baf565028f4bf920",
+      "message": "Merge upstream library deletion and keep row deletion available on compact layouts",
+      "files": [
+        "src/web/style.css",
+        "src/tests/web/sessions.test.cjs"
+      ]
+    }
+  ]
+}

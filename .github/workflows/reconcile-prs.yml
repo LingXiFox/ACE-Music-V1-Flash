@@ -1,0 +1,17 @@
+name: Reconcile three existing contribution branches
+on:
+  push:
+    branches: [maintenance/reconcile-94-95-100]
+    paths: ['.pr-reconcile/**', '.github/workflows/reconcile-prs.yml']
+permissions:
+  contents: write
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    if: github.repository == 'LingXiFox/ACE-Music-V1-Flash'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and atomically push exact merge resolutions
+        run: python3 .pr-reconcile/reconcile.py

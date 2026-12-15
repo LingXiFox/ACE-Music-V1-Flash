@@ -1,0 +1,33 @@
+name: Retry cancelled macOS jobs for internal PRs 8 and 9
+on:
+  push:
+    branches: [maintenance/retry-macos-8-9]
+    paths: ['.github/workflows/retry-macos-8-9.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  retry:
+    if: github.repository == 'LingXiFox/ACE-Music-V1-Flash'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify and retry only the two cancelled macOS jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in 49544170465:152541001414 49544262720:152541345876; do
+            run="${pair%:*}"
+            job="${pair#*:}"
+            details=$(gh api "repos/$REPO/actions/jobs/$job")
+            jq -e --arg run "$run" '.name == "Native (macos)" and .conclusion == "cancelled" and (.run_id|tostring) == $run' <<< "$details" >/dev/null
+            current=$(gh api "repos/$REPO/actions/runs/$run")
+            if ! jq -e '.status == "completed" and .run_attempt == 1' <<< "$current" >/dev/null; then
+              echo "Run $run already retried or active; skipping"
+              continue
+            fi
+            gh api --method POST "repos/$REPO/actions/jobs/$job/rerun" --silent
+            echo "Requested macOS-only retry: $run / $job"
+          done

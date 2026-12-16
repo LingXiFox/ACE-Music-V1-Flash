@@ -79,7 +79,7 @@
 | 요청 | 응답 |
 | --- | --- |
 | `GET /api/sessions/{id}` | `{"id", "status", "options", "song": {"title", "rating", "workspace", "cover"}}` |
-| `GET /api/sessions/{id}/flac`, `/mp3`, `/wav` | 라우드니스를 −16 LUFS로 맞춘 48 kHz 스테레오 오디오 파일 |
+| `GET /api/sessions/{id}/flac`, `/mp3`, `/wav` | 라우드니스를 −16 LUFS로 맞춘 48 kHz 스테레오 오디오 파일 `?acr=1`을 추가하면 음량 조정 전에 적응형 자음 재구성을 적용합니다. 원본 녹음과 재생은 그대로 유지됩니다. |
 | `GET /api/sessions/{id}/pcm?start=S&end=E` | S부터 E까지의 원시 샘플(최대 32초)입니다. float32 리틀 엔디언 형식이며, 스테레오 샘플이 인터리브되어 있습니다. |
 | `POST /api/sessions/{id}/pause`, `/stop`, `/resume` `{}` | 곡의 새 상태 |
 | `POST /api/sessions/{id}/retake` `{"seconds": S, "seed": N}` | 처음 S초를 유지한 새 곡 |

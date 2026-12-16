@@ -74,7 +74,7 @@ Sample counts distinguish actual attempts from resolved work, which includes uns
 | Request | Reply |
 | --- | --- |
 | `GET /api/sessions/{id}` | `{"id", "status", "options", "song": {"title", "rating", "workspace", "cover"}}` |
-| `GET /api/sessions/{id}/flac`, `/mp3`, `/wav` | The audio file: loudness-matched to −16 LUFS, 48 kHz stereo |
+| `GET /api/sessions/{id}/flac`, `/mp3`, `/wav` | 48 kHz stereo audio matched to −16 LUFS. Add `?acr=1` to try adaptive consonant reconstruction before mastering. The source recording and player stay unchanged. |
 | `GET /api/sessions/{id}/pcm?start=S&end=E` | Raw samples S to E (at most 32 s), float32 little-endian, stereo interleaved |
 | `POST /api/sessions/{id}/pause`, `/stop`, `/resume` `{}` | The song's new state |
 | `POST /api/sessions/{id}/retake` `{"seconds": S, "seed": N}` | A new song that keeps the first S seconds |

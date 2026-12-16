@@ -178,3 +178,14 @@ Built-in examples use numeric IDs such as `042`; saved prompts use IDs beginning
 | 130 | Interrupted client | During `run`, its own song is stopped and the service stays resident. During `resume`/`retake`, only the waiting client exits. During `service stop`, the accepted shutdown continues. During `service start`, the background service continues loading/running. |
 
 Progress is not a result, and a failed command need not produce JSON. When reporting verification, separate command success, saved audio integrity, model numerical agreement and listening assessment. The [service guide](service.md) covers startup failures and memory management; the [HTTP API](http-api.md) gives event and state fields.
+
+## Adaptive consonant reconstruction (experimental)
+
+For electrical-sounding sibilants in a vocal, compare two exports of the same song with a matching client and service.
+
+```sh
+acemusic export SONG_ID -o original.wav
+acemusic export SONG_ID --acr -o reconstructed.wav
+```
+
+The optional `--acr` flag also works with `run`, `resume` and `retake`. It rebuilds the upper frequencies of selected consonants using their own timing and spectral shape before loudness matching. The service retains the original recording for playback, retakes and future exports. This detector uses the stereo mix. It can miss short clicks or alter intentional breath sounds and percussion. Listen to the attack of each syllable before keeping the result.

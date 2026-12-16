@@ -156,6 +156,7 @@ class Fixture:
                     "status": self.status,
                 }
             if action in ("flac", "wav", "mp3"):
+                self.audio_query = query
                 return 200, AUDIO * (800000 if self.large_audio else 1)
             if action == "score":
                 return 200, {
@@ -409,6 +410,10 @@ class Compatibility(unittest.TestCase):
         self.assertEqual(writes[0][1]["duration"], 600)
 
     def test_outputs(self):
+        for flags, query in [([], {}), (["--acr"], {"acr": ["1"]})]:
+            result, _ = self.invoke(["export", FIRST, "-o", "test.wav", *flags])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.server.fixture.audio_query, query)
         for extension in ("flac", "mp3", "wav"):
             self.compare(["export", FIRST, "-o", f"nested/song.{extension}", "--json"])
         self.compare(["export", FIRST, "--format", "flac"])

@@ -79,7 +79,7 @@ Web ページと `acemusic` コマンドは、このサービス（`acemusic ser
 | リクエスト | レスポンス |
 | --- | --- |
 | `GET /api/sessions/{id}` | `{"id", "status", "options", "song": {"title", "rating", "workspace", "cover"}}` |
-| `GET /api/sessions/{id}/flac`, `/mp3`, `/wav` | ラウドネスを −16 LUFS にそろえた、48 kHz ステレオのオーディオファイルです。 |
+| `GET /api/sessions/{id}/flac`, `/mp3`, `/wav` | ラウドネスを −16 LUFS にそろえた、48 kHz ステレオのオーディオファイルです。 `?acr=1` を付けると音量調整前に適応型子音再構成を試せます。元の録音や再生音は変わりません。 |
 | `GET /api/sessions/{id}/pcm?start=S&end=E` | S から E までの生サンプルです（最大 32 s）。float32 のリトルエンディアンで、ステレオのインターリーブ形式です。 |
 | `POST /api/sessions/{id}/pause`, `/stop`, `/resume` `{}` | 曲の新しい状態です。 |
 | `POST /api/sessions/{id}/retake` `{"seconds": S, "seed": N}` | 冒頭 S 秒を保持した新しい曲です。 |

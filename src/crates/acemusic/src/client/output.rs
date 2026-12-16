@@ -49,7 +49,8 @@ impl Client<'_> {
     }
 
     pub(super) fn save_audio(&self, key: &str, output: &str, kind: &str) -> Result<String> {
-        let endpoint = format!("/api/sessions/{key}/{kind}");
+        let query = if self.flag("acr") { "?acr=1" } else { "" };
+        let endpoint = format!("/api/sessions/{key}/{kind}{query}");
         if output == "-" {
             let mut stdout = io::stdout().lock();
             self.service.download(&endpoint, &mut stdout)?;

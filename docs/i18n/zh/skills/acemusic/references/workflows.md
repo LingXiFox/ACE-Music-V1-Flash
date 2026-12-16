@@ -146,3 +146,14 @@ acemusic prompt rm SAVED_PROMPT_ID --json
 | 130 | 客户端被中断 | 在 `run` 期间，会停止该命令自己的歌曲生成任务，服务继续常驻。在 `resume`/`retake` 期间，只有等待中的客户端退出。在 `service stop` 期间，已接受的关闭操作会继续执行。在 `service start` 期间，后台服务会继续加载或运行。 |
 
 进度信息不代表结果，命令失败时也不一定输出 JSON。报告验证情况时，应分别说明命令是否成功、保存的音频是否完整、模型数值是否一致，以及试听评价。[服务指南](service.md)介绍了启动失败和内存管理；[HTTP API](http-api.md)提供了事件和状态字段。
+
+## 自适应辅音重建（实验性）
+
+如果咬字时的齿音听起来像电流声，可在客户端与服务端版本一致时对比同一首歌的两种导出。
+
+```sh
+acemusic export SONG_ID -o original.wav
+acemusic export SONG_ID --acr -o reconstructed.wav
+```
+
+`run`、`resume` 和 `retake` 也支持 `--acr`。该选项在响度处理前依照各辅音原有的时序和频谱形状重建其高频。播放器、重生成和后续导出仍使用原始录音。检测基于立体声混音，可能漏掉短促的杂音，也可能改变正常气声和打击乐，请试听后再决定是否保留。

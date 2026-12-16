@@ -881,10 +881,12 @@ fn session_route(
                 bail!("This version has no audio yet");
             }
             let filename = format!("export-{}.{}", new_id(), format);
-            app.engine().call(
-                "export",
-                json!({"id":id,"samples":job.samples,"format":format,"file":filename}),
-            )?;
+            let mut request =
+                json!({"id":id,"samples":job.samples,"format":format,"file":filename});
+            if query.get("acr").is_some_and(|value| value == "1") {
+                request["acr"] = json!(true);
+            }
+            app.engine().call("export", request)?;
             let mut reply = Reply::file(
                 directory.join(filename),
                 match format {

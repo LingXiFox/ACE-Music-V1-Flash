@@ -320,6 +320,7 @@ Options:
   -q, --quiet                        Suppress progress on stderr
       --lyrics <lyrics>              Lyrics text
       --lyrics-file <lyrics-file>    UTF-8 lyrics file; '-' reads stdin
+      --acr                          Reconstruct harsh consonants in the exported audio (experimental)
       --score-output <score-output>  Score file; defaults to the audio filename with a score extension
       --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
   -o, --output <output>              Audio file; '-' writes binary stdout
@@ -541,6 +542,7 @@ Arguments:
 Options:
       --json                         Print one JSON result
   -q, --quiet                        Suppress progress on stderr
+      --acr                          Reconstruct harsh consonants in the exported audio (experimental)
       --score-output <score-output>  Score file; defaults to the audio filename with a score extension
       --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
   -o, --output <output>              Audio file; '-' writes binary stdout
@@ -561,6 +563,7 @@ Arguments:
 Options:
       --json                         Print one JSON result
   -q, --quiet                        Suppress progress on stderr
+      --acr                          Reconstruct harsh consonants in the exported audio (experimental)
       --score-output <score-output>  Score file; defaults to the audio filename with a score extension
       --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
   -o, --output <output>              Audio file; '-' writes binary stdout
@@ -583,6 +586,7 @@ Arguments:
 Options:
       --json                         Print one JSON result
   -q, --quiet                        Suppress progress on stderr
+      --acr                          Reconstruct harsh consonants in the exported audio (experimental)
       --score-output <score-output>  Score file; defaults to the audio filename with a score extension
       --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
   -o, --output <output>              Audio file; '-' writes binary stdout

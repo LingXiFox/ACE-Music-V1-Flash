@@ -30,6 +30,10 @@ fn lyrics(command: Command) -> Command {
 
 fn audio(command: Command) -> Command {
     command
+        .arg(flag(
+            "acr",
+            "Reconstruct harsh consonants in the exported audio (experimental)",
+        ))
         .arg(text(
             "score-output",
             "Score file; defaults to the audio filename with a score extension",

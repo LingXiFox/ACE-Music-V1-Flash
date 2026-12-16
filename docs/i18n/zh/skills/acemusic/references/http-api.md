@@ -81,7 +81,7 @@
 | 请求 | 响应 |
 | --- | --- |
 | `GET /api/sessions/{id}` | `{"id", "status", "options", "song": {"title", "rating", "workspace", "cover"}}` |
-| `GET /api/sessions/{id}/flac`, `/mp3`, `/wav` | 音频文件：响度统一为 −16 LUFS，48 kHz 立体声 |
+| `GET /api/sessions/{id}/flac`, `/mp3`, `/wav` | 音频文件：响度统一为 −16 LUFS，48 kHz 立体声 加上 `?acr=1` 可在响度处理前试用自适应辅音重建，原始录音和播放器保持不变。 |
 | `GET /api/sessions/{id}/pcm?start=S&end=E` | 从 S 到 E 的原始采样数据（最多 32 s），float32 小端格式，立体声交错排列 |
 | `POST /api/sessions/{id}/pause`, `/stop`, `/resume` `{}` | 歌曲的新状态 |
 | `POST /api/sessions/{id}/retake` `{"seconds": S, "seed": N}` | 保留前 S 秒的新歌曲 |

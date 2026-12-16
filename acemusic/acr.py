@@ -1,11 +1,10 @@
-"""Opt-in reconstruction of centered sibilants on 48 kHz stereo exports."""
+"""Initial high-frication reconstruction on 48 kHz stereo PCM."""
 
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import binary_closing, gaussian_filter, gaussian_filter1d
 
-from .audio_output import RATE, track_gain
+from .audio_output import RATE
 
 WINDOW = RATE // 20
 STEP = RATE // 100
@@ -202,192 +201,14 @@ def _patch(audio, event):
     return start, segment[size:-size] + (delta[size:-size] * fade)[:, None]
 
 
-# The first pass catches high, sustained sibilants. Lower, more intermittent
-# bursts need a shorter window to distinguish them from the following vowel.
-def _burst_features(audio):
-    size = 768  # 16 ms at 48 kHz, with a 2 ms hop
-    win = np.hanning(size)
-    scale = 2 / (size * (win @ win))
-    frames = np.lib.stride_tricks.sliding_window_view(audio, size, axis=0)[::96]
-    for start in range(0, len(frames), 384):
-        left, right = np.fft.rfft(frames[start : start + 384] * win).transpose(1, 0, 2)
-        mid = abs((left + right) * 0.5) ** 2 * scale
-        side = abs((left - right) * 0.5) ** 2 * scale
-
-        def flatness(power):
-            return _db(power).mean(1) - _db(power.mean(1))
-
-        # FFT bins are 62.5 Hz apart. Flatness on both sides of 6.5 kHz
-        # rejects sustained notes even when one band contains a lot of noise.
-        high = mid[:, 50:208]
-        yield np.column_stack(
-            (
-                _db(high.sum(1)),
-                _db(side[:, 50:208].sum(1)),
-                _db(mid[:, 20:48].sum(1)),
-                _db(mid[:, 48:72].sum(1)) - _db(mid[:, 72:104].sum(1)),
-                _db(mid[:, 104:208].sum(1)) - _db(mid[:, 50:104].sum(1)),
-                flatness(high[:, :55]),
-                flatness(high[:, 55:]),
-                flatness(high),
-            )
-        )
-
-
-def _bursts(audio):
-    # Measure thresholds at the listening level without mastering the input.
-    frame = gaussian_filter1d(np.concatenate(list(_burst_features(audio))), 2, axis=0)
-    high, side, speech, tilt, brightness, low_flat, high_flat, flat = frame.T
-    offset = _db(track_gain(audio) ** 2)
-    separation = high - side
-    balance = high - speech
-    high = high + offset
-    broad = (low_flat > -11.5) & (high_flat > -11) & (flat > -12)
-    hit = (high > -39.5) & (separation > 6) & (balance > 4.5) & broad
-    shoulder = (high > -45) & (separation > 3) & (balance > 0) & (flat > -13)
-    # Bridge gaps up to 10 ms within a single consonant.
-    mask = binary_closing(hit, iterations=5)
-    cuts = np.flatnonzero(np.diff(np.r_[False, mask, False])).reshape(-1, 2)
-    for first, last in cuts:
-        group = np.flatnonzero(hit[first:last]) + first
-        if len(group) < 12 or last - first > 128 or np.median(balance[group]) <= 6.5:
-            continue
-        peak = group[np.argmax(high[group])]
-        level = high[peak]
-        focus = np.median(separation[group])
-        if level < -36 or focus < 9 or np.max(speech[peak + 10 : peak + 125], initial=-200) + offset < -47:
-            continue
-        while first > 0 and first > group[0] - 12 and shoulder[first - 1]:
-            first -= 1
-        while last < len(mask) and last < group[-1] + 12 and shoulder[last]:
-            last += 1
-        start, stop = (first - 2) * 96, (last + 9) * 96
-        if start < 960 or stop + 960 > len(audio) or stop - start < 2880:
-            continue
-        # More energy near 3 kHz calls for a lower transition. Keep the
-        # original bottom of the consonant and reduce the cut in wide mixes.
-        low = np.clip(3520 - 64 * np.median(tilt[group]) + 55 * max(0, np.median(brightness[group])), 3000, 5050)
-        cut = np.clip(3.25 + 0.135 * (level + 26), 1.2, 4.1) * np.clip(focus / 18, 0.68, 1)
-        yield int(start), int(stop), low, cut, level
-
-
-def _shape(mid):
-    frames = np.lib.stride_tricks.sliding_window_view(mid, 960)[::96]
-    power = abs(np.fft.rfft(frames * np.hanning(960)))[:, 64:250] ** 2
-    profile = power.mean(0)
-    centroid = (profile @ (50 * np.arange(64, 250))) / max(profile.sum(), 1e-20)
-    return power.sum(1), centroid, _db(profile.max()) - _db(profile.mean()), profile
-
-
-def _resonant(profile):
-    # Empirical center frequencies observed across Flash vocal exports.
-    # Require several peaks above the local spectral envelope, not one tone.
-    bins = np.rint(np.array([3800, 4700, 5540, 6260, 7900, 8940, 10350, 11250]) / 50).astype(int) - 64
-    contrast = _db(gaussian_filter1d(profile, 1.8)[bins]) - _db(gaussian_filter1d(profile, 8)[bins])
-    return np.median(contrast) >= 0.45 and np.count_nonzero(contrast > 0.85) >= 3
-
-
-def _texture(mid, low, cut, seed, light):
-    n = 960
-    h = n // 8
-    w = np.hanning(n + 1)[:-1]
-    f = np.fft.rfftfreq(n, 1 / RATE)
-    band = _ramp((f - low) / 750) * _ramp((18000 - f) / 3200)
-    src = mid[:, None]
-
-    def stft(u):
-        frames = np.lib.stride_tricks.sliding_window_view(u, n, axis=0)[::h]
-        return np.fft.rfft(frames * w)
-
-    z = stft(src)
-    power = abs(z) ** 2
-    gain = 10 ** (-cut / 20)
-
-    # Preserve the burst's broad spectral trajectory and loudness contour,
-    # but decorrelate its fine texture with one continuous noise carrier.
-    def smooth(p, width):
-        return gaussian_filter(p, (1.65, 0, width * n / RATE))
-
-    env = smooth(power, 300 if light else 465)
-    fine = smooth(power, 105)
-    carrier = stft(np.random.default_rng(seed).standard_normal(src.shape))
-    colored = carrier * np.sqrt(env / smooth(abs(carrier) ** 2, 375).clip(1e-20))
-    # Reduce the old component most at high-contrast narrow ridges.
-    ridge = _ramp((_db((fine + 1e-16) / (env + 1e-16)) + 1) / 5)
-    mix = (0.37 + 0.32 * ridge) if light else (0.72 + 0.245 * ridge)
-    fresh = z * np.sqrt(1 - mix) + colored * np.sqrt(mix)
-
-    def energy(v):
-        return (abs(v * band) ** 2).sum(-1, keepdims=True)
-
-    # Gain is bounded so a gap stays a gap.
-    level = np.sqrt(energy(z) / energy(fresh).clip(1e-19)).clip(0.65, 1.24)
-    # Soften isolated sub-10 ms spikes inside the frication only.
-    trace = _db(energy(z))
-    excess = np.maximum(0, trace - gaussian_filter1d(trace, 2.2, axis=0) - 1.2)
-    target = fresh * level * gain * 10 ** (-np.minimum(2.5, 0.5 * excess) / 20)
-    diff = np.fft.irfft((target - z) * band) * w / 3
-    ola = np.zeros_like(src)
-    for k, v in enumerate(diff):
-        ola[k * h : k * h + n] += v.T
-    r = np.arange(len(mid) - 2 * n)
-    ramp = _ramp(r / (RATE * 0.014)) * _ramp((len(r) - 1 - r) / (RATE * 0.015))
-
-    return ola[n:-n, 0] * ramp
-
-
-def _burst_patch(audio, start, stop, low, cut):
-    mid = audio[start - 960 : stop + 960].mean(1, dtype=np.float64)
-    original = mid[960:-960]
-    env, center, peak, profile = _shape(original)
-    if peak < 5.5 or not _resonant(profile):
-        return None
-    env -= env.mean()
-    norm = np.linalg.norm(env)
-    # Prefer a less aggressive reconstruction over a noticeable change of
-    # articulation. Use local seeds so exports leave the model RNG untouched.
-    for light in (False, True):
-        best = None
-        best_score = np.inf
-        for seed in range(start, start + 5):
-            delta = _texture(mid, low, cut * (0.53 if light else 1), seed, light)
-            trace, c, ratio, _ = _shape(original + delta)
-            trace -= trace.mean()
-            corr = (trace @ env) / max(norm * np.linalg.norm(trace), 1e-20)
-            drift = abs(c - center)
-            if corr <= 0.965 or drift >= 260 or ratio >= peak:
-                continue
-            score = ratio + drift / 155 + 35 * (1 - corr)
-            if score < best_score:
-                best_score = score
-                best = delta
-        if best is not None:
-            return audio[start:stop] + best[:, None]
-    return None
-
-
-def _patches(audio):
-    occupied = []
-    for event in detect(audio):
-        start, patch = _patch(audio, event)
-        occupied.append((start, start + len(patch)))
-        yield event, start, patch
-    for start, stop, low, cut, level in _bursts(audio):
-        if any(start < right and stop > left for left, right in occupied):
-            continue
-        patch = _burst_patch(audio, start, stop, low, cut)
-        if patch is not None:
-            occupied.append((start, stop))
-            yield Consonant((start + stop) // 2, stop - start, float(level), short=True), start, patch
-
-
 def reconstruct(audio):
     """Return a listening copy and accepted events. Never write to the source recording."""
     result = audio
     applied = []
     if len(audio) < RATE:
         return result, applied
-    for event, start, patch in _patches(audio):
+    for event in detect(audio):
+        start, patch = _patch(audio, event)
         # The pre-master float recording may already exceed full scale. Never raise
         # an existing over-range peak or create one in the other channel.
         limits = np.maximum(1.0, np.max(np.abs(audio[start : start + len(patch)]), axis=0))

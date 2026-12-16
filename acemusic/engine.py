@@ -831,11 +831,12 @@ class Executor:
         if op == "export":
             path = directory / data["file"]
             if data.get("acr") is True:
-                from .acr import reconstruct
+                from .acr_export import write_acr_audio
 
-                audio, events = reconstruct(audio)
-                log.info("ACR reconstructed {} consonants for export", len(events))
-            write_audio(audio, path, data["format"])
+                first, side, final = write_acr_audio(audio, path, data["format"])
+                log.info("ACR export: {} initial, {} side and {} texture repairs", first, side, final)
+            else:
+                write_audio(audio, path, data["format"])
             return {"file": path.name}
         if op == "pcm":
             start, end = data["start"], data["end"]

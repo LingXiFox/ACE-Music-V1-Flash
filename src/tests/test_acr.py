@@ -121,12 +121,12 @@ class Reconstruction(unittest.TestCase):
             x = sample()
             x.tofile(path / "audio.f32")
             request = dict(id="test", samples=len(x), file="out.wav", format="wav")
-            saved = []
-            with patch("acemusic.audio_output.write_audio", side_effect=lambda pcm, *args: saved.append(np.array(pcm))):
-                engine.media("export", request)
-                engine.media("export", dict(request, acr=True))
-                engine.media("export", request)
-            np.testing.assert_array_equal(saved[0], x)
-            np.testing.assert_array_equal(saved[1], reconstruct(x)[0])
-            np.testing.assert_array_equal(saved[2], x)
+            with patch("acemusic.audio_output.write_audio") as ordinary:
+                with patch("acemusic.acr_export.write_acr_audio", return_value=(1, 0, 0)) as enhanced:
+                    engine.media("export", request)
+                    engine.media("export", dict(request, acr=True))
+                    engine.media("export", request)
+                    self.assertEqual(ordinary.call_count, 2)
+                    enhanced.assert_called_once()
+                    np.testing.assert_array_equal(enhanced.call_args.args[0], x)
             self.assertEqual((path / "audio.f32").read_bytes(), x.tobytes())
